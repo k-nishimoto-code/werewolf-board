@@ -12,12 +12,12 @@ function StreamGrayscale({ participants }: Props) {
     <section className="stream-grayscale" aria-label="グレースケール">
       <div className="stream-grayscale-heading">
         <h2>【グレースケール】</h2>
-        <span>白寄り</span>
-        <span className="stream-grayscale-axis" aria-hidden="true" />
         <span>黒寄り</span>
+        <span className="stream-grayscale-axis" aria-hidden="true" />
+        <span>白寄り</span>
       </div>
       {groups.length === 0 ? (
-        <p className="stream-grayscale-empty">生存者なし</p>
+        <p className="stream-grayscale-empty">表示対象者なし</p>
       ) : (
         <div className="stream-grayscale-groups">
           {groups.map(({ score, participants: members }) => {

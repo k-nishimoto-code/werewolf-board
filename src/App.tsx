@@ -19,6 +19,8 @@ type Participant = {
   name: string
   score: number
   note: string
+  isSelf?: boolean
+  isConfirmedRole?: boolean
 }
 
 type RoleTrack = {
@@ -317,7 +319,7 @@ const normalizeImportedParticipants = (source: unknown): Participant[] => {
     return []
   }
   return source
-    .map((item) => {
+    .map((item): Participant | null => {
       const obj = toObject(item)
       if (!obj) {
         return null
@@ -326,7 +328,7 @@ const normalizeImportedParticipants = (source: unknown): Participant[] => {
       const name = typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : '名前未設定'
       const score = clampParticipantScore(Number(obj.score))
       const note = typeof obj.note === 'string' ? obj.note : ''
-      return { id, name, score, note }
+      return { id, name, score, note, isSelf: obj.isSelf === true, isConfirmedRole: obj.isConfirmedRole === true }
     })
     .filter((item): item is Participant => item !== null)
 }
@@ -487,6 +489,8 @@ function App() {
   const [editingName, setEditingName] = useState('')
   const [editingScore, setEditingScore] = useState(5)
   const [editingNote, setEditingNote] = useState('')
+  const [editingIsSelf, setEditingIsSelf] = useState(false)
+  const [editingIsConfirmedRole, setEditingIsConfirmedRole] = useState(false)
   const [isEditDeleteVisible, setIsEditDeleteVisible] = useState(true)
   const [streamComment, setStreamComment] = useState('')
   // Publishing the previously private participant scores is opt-in.
@@ -786,6 +790,8 @@ function App() {
                 name: editingName.trim() || '名前未設定',
                 score: clampParticipantScore(editingScore),
                 note: editingNote,
+                isSelf: editingIsSelf,
+                isConfirmedRole: editingIsConfirmedRole,
               }
             : player,
         ),
@@ -795,6 +801,8 @@ function App() {
     setEditingName('')
     setEditingScore(5)
     setEditingNote('')
+    setEditingIsSelf(false)
+    setEditingIsConfirmedRole(false)
     setIsEditDeleteVisible(true)
   }
 
@@ -803,6 +811,8 @@ function App() {
     setEditingName('')
     setEditingScore(5)
     setEditingNote('')
+    setEditingIsSelf(false)
+    setEditingIsConfirmedRole(false)
     setIsEditDeleteVisible(true)
   }
 
@@ -816,6 +826,8 @@ function App() {
     setEditingName(target.name)
     setEditingScore(clampParticipantScore(target.score))
     setEditingNote(target.note)
+    setEditingIsSelf(target.isSelf === true)
+    setEditingIsConfirmedRole(target.isConfirmedRole === true)
     setIsEditDeleteVisible(showDeleteButton)
   }
 
@@ -1876,7 +1888,7 @@ function App() {
             checked={showStreamGrayscale}
             onChange={(event) => setShowStreamGrayscale(event.target.checked)}
           />
-          グレースケールを配信に表示（0：黒、10：白）
+          <span>グレースケールを配信に表示</span>
         </label>
       </section>
       <section className="free-memo">
@@ -2104,6 +2116,16 @@ function App() {
               >
                 +
               </button>
+            </div>
+            <div className="edit-grayscale-flags">
+              <label className="edit-grayscale-flag">
+                <input type="checkbox" checked={editingIsSelf} onChange={(event) => setEditingIsSelf(event.target.checked)} />
+                <span>自分自身</span>
+              </label>
+              <label className="edit-grayscale-flag">
+                <input type="checkbox" checked={editingIsConfirmedRole} onChange={(event) => setEditingIsConfirmedRole(event.target.checked)} />
+                <span>確定役職</span>
+              </label>
             </div>
             <textarea
               rows={4}

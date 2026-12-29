@@ -18,14 +18,19 @@ function getParticipantNumber(name: string): number | null {
   return Number.isSafeInteger(value) ? value : null
 }
 
+type GrayscaleSourceParticipant = StreamGrayscaleParticipant & {
+  isSelf?: boolean
+  isConfirmedRole?: boolean
+}
+
 export const projectStreamGrayscale = (
-  participants: readonly StreamGrayscaleParticipant[],
+  participants: readonly GrayscaleSourceParticipant[],
   deadIds: ReadonlySet<string>,
   enabled: boolean,
 ): StreamGrayscaleParticipant[] | undefined =>
   enabled
     ? participants
-        .filter(({ id }) => !deadIds.has(id))
+        .filter(({ id, isSelf, isConfirmedRole }) => !deadIds.has(id) && !isSelf && !isConfirmedRole)
         .map(({ id, name, score }) => ({ id, name, score }))
     : undefined
 
@@ -35,7 +40,7 @@ export const groupStreamGrayscale = (
   const groups = new Map<number, StreamGrayscaleParticipant[]>()
 
   for (const participant of participants) {
-    // Scores: 0 is black, 10 is white. Display white-to-black (descending).
+    // Scores: 0 is black, 10 is white. Display black-to-white (ascending).
     // Score values from the editor and imported boards are already normalized.
     // Ignore invalid values if an older or malformed overlay sends one.
     if (!Number.isInteger(participant.score) || participant.score < 0 || participant.score > 10) continue
@@ -45,7 +50,7 @@ export const groupStreamGrayscale = (
   }
 
   return [...groups]
-    .sort(([left], [right]) => right - left)
+    .sort(([left], [right]) => left - right)
     .map(([score, members]) => ({
       score,
       participants: members.sort((left, right) => {
