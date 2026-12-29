@@ -42,12 +42,56 @@ export const getRoleGrayscaleExclusions = (
     }
   }
   for (const track of roleTracks.seer) {
-    if (!players.get(track.playerId)?.isConfirmedRole) continue
+    const seer = players.get(track.playerId)
+    if (!seer || (!seer.isSelf && !seer.isConfirmedRole)) continue
     for (const result of track.results) {
-      if (result.result === '白' && players.has(result.targetId)) excluded.add(result.targetId)
+      if ((result.result === '白' || result.result === '黒') && players.has(result.targetId)) excluded.add(result.targetId)
     }
   }
   return excluded
+}
+
+// Compute scores from the current self-view facts, irrespective of the stream toggle.
+export const getAutomaticGrayscaleScores = (
+  participants: readonly GrayscaleSourceParticipant[],
+  roleTracks: GrayscaleRoleTracks,
+): ReadonlyMap<string, number> => {
+  const selfIds = new Set(participants.filter(player => player.isSelf).map(player => player.id))
+  const playerIds = new Set(participants.map(player => player.id))
+  const scores = new Map<string, number>()
+
+  for (const tracks of Object.values(roleTracks)) {
+    if (!tracks.some(track => selfIds.has(track.playerId))) continue
+    for (const { playerId } of tracks) {
+      if (playerIds.has(playerId) && !selfIds.has(playerId)) scores.set(playerId, 0)
+    }
+  }
+  for (const track of roleTracks.seer) {
+    if (!playerIds.has(track.playerId) || selfIds.has(track.playerId)) continue
+    if (track.results.some(result => result.result === '黒' && selfIds.has(result.targetId))) {
+      scores.set(track.playerId, 0)
+    }
+  }
+  // Explicit self/confirmed flags take precedence if contradictory data is entered.
+  for (const player of participants) {
+    if (player.isSelf || player.isConfirmedRole) scores.set(player.id, 10)
+  }
+  return scores
+}
+
+export const applyAutomaticGrayscaleScores = <T extends GrayscaleSourceParticipant>(
+  participants: T[],
+  roleTracks: GrayscaleRoleTracks,
+): T[] => {
+  const scores = getAutomaticGrayscaleScores(participants, roleTracks)
+  let changed = false
+  const result = participants.map(player => {
+    const score = scores.get(player.id)
+    if (score === undefined || score === player.score) return player
+    changed = true
+    return { ...player, score }
+  })
+  return changed ? result : participants
 }
 
 export const projectRoleGrayscale = (

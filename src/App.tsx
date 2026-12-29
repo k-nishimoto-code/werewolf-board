@@ -1,6 +1,6 @@
-﻿import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+﻿import { useEffect, useMemo, useRef, useState, type ChangeEvent, type SetStateAction } from 'react'
 import './App.css'
-import { projectRoleGrayscale, projectStreamGrayscale } from './grayscale'
+import { applyAutomaticGrayscaleScores, getAutomaticGrayscaleScores, projectRoleGrayscale, projectStreamGrayscale } from './grayscale'
 import jinroIcon from './assets/JINRO_ICON.png'
 
 import {
@@ -457,14 +457,28 @@ const normalizeImportedRunoffByDay = (source: unknown, dayCount: number): (Runof
 
 function App() {
   const initialDayCount = 2
-  const [participants, setParticipants] = useState<Participant[]>([])
+  // Participants and CO tracks share one state so automatic scores are updated
+  // atomically, including changes that happen after selecting self.
+  const [{ participants, roleTracks }, setGrayscaleBoard] = useState(() => ({
+    participants: [] as Participant[],
+    roleTracks: createInitialRoleTracks(initialDayCount),
+  }))
+  const setParticipants = (action: SetStateAction<Participant[]>): void => {
+    setGrayscaleBoard(prev => {
+      const next = typeof action === 'function' ? action(prev.participants) : action
+      return { ...prev, participants: applyAutomaticGrayscaleScores(next, prev.roleTracks) }
+    })
+  }
+  const setRoleTracks = (action: SetStateAction<Record<RoleKey, RoleTrack[]>>): void => {
+    setGrayscaleBoard(prev => {
+      const next = typeof action === 'function' ? action(prev.roleTracks) : action
+      return { roleTracks: next, participants: applyAutomaticGrayscaleScores(prev.participants, next) }
+    })
+  }
   const [days, setDays] = useState<DayRecord[]>([
     createDayRecord(),
     createDayRecord(),
   ])
-  const [roleTracks, setRoleTracks] = useState<Record<RoleKey, RoleTrack[]>>(
-    createInitialRoleTracks(initialDayCount),
-  )
   const [votesByDay, setVotesByDay] = useState<DayVotes[]>(() =>
     Array.from({ length: initialDayCount }, () => ({})),
   )
@@ -491,6 +505,12 @@ function App() {
   const [editingNote, setEditingNote] = useState('')
   const [editingIsSelf, setEditingIsSelf] = useState(false)
   const [editingIsConfirmedRole, setEditingIsConfirmedRole] = useState(false)
+  const editingForcedScore = editingId === null ? undefined : getAutomaticGrayscaleScores(
+    participants.map(player => player.id === editingId
+      ? { ...player, isSelf: editingIsSelf, isConfirmedRole: editingIsConfirmedRole }
+      : player),
+    roleTracks,
+  ).get(editingId)
   const [isEditDeleteVisible, setIsEditDeleteVisible] = useState(true)
   const [streamComment, setStreamComment] = useState('')
   // Publishing the previously private participant scores is opt-in.
@@ -753,9 +773,11 @@ function App() {
     const nextFreeMemo = typeof root.freeMemo === 'string' ? root.freeMemo : ''
     const nextStreamComment = typeof root.streamComment === 'string' ? root.streamComment : ''
 
-    setParticipants(nextParticipants)
+    setGrayscaleBoard({
+      participants: applyAutomaticGrayscaleScores(nextParticipants, nextRoleTracks),
+      roleTracks: nextRoleTracks,
+    })
     setDays(nextDays)
-    setRoleTracks(nextRoleTracks)
     setVotesByDay(nextVotesByDay)
     setRunoffByDay(nextRunoffByDay)
     setActiveVoteDayIndex(nextActiveVoteDayIndex)
@@ -794,7 +816,7 @@ function App() {
             ? {
                 ...player,
                 name: editingName.trim() || '名前未設定',
-                score: clampParticipantScore(editingScore),
+                score: editingForcedScore ?? clampParticipantScore(editingScore),
                 note: editingNote,
                 isSelf: editingIsSelf,
                 isConfirmedRole: editingIsConfirmedRole,
@@ -846,14 +868,14 @@ function App() {
     const validIds = new Set(nextParticipants.map((player) => player.id))
     const nextDays = normalizeVisibleDays(pruneDaysByValidIds(days, validIds))
 
-    setParticipants(nextParticipants)
-    setDays(nextDays)
-    setRoleTracks((prev) =>
-      applyMediumTargets(
-        pruneTracksByValidIds(prev, validIds, nextDays.length),
-        nextDays,
-      ),
+    const nextRoleTracks = applyMediumTargets(
+      pruneTracksByValidIds(roleTracks, validIds, nextDays.length), nextDays,
     )
+    setGrayscaleBoard({
+      participants: applyAutomaticGrayscaleScores(nextParticipants, nextRoleTracks),
+      roleTracks: nextRoleTracks,
+    })
+    setDays(nextDays)
     setVotesByDay((prev) =>
       normalizeVotesByDay(prev, nextDays.length).map((votes) => pruneVotesByValidIds(votes, validIds)),
     )
@@ -865,8 +887,7 @@ function App() {
     key: keyof DayRecord,
     value: string,
   ): void => {
-    setDays((prev) => {
-      const updatedDays = prev.map((day, index) =>
+    const updatedDays = days.map((day, index) =>
         index === dayIndex
           ? {
               ...day,
@@ -874,18 +895,15 @@ function App() {
             }
           : day,
       )
-      const nextDays = normalizeVisibleDays(updatedDays)
-
-      setRoleTracks((prevRoleTracks) => {
-        const adjustedTracks = {
-          seer: normalizeTracks(prevRoleTracks.seer, nextDays.length),
-          medium: normalizeTracks(prevRoleTracks.medium, nextDays.length),
-          guard: normalizeTracks(prevRoleTracks.guard, nextDays.length),
-        }
-
-        return applyMediumTargets(adjustedTracks, nextDays)
-      })
-      return nextDays
+    const nextDays = normalizeVisibleDays(updatedDays)
+    setDays(nextDays)
+    setRoleTracks((prevRoleTracks) => {
+      const adjustedTracks = {
+        seer: normalizeTracks(prevRoleTracks.seer, nextDays.length),
+        medium: normalizeTracks(prevRoleTracks.medium, nextDays.length),
+        guard: normalizeTracks(prevRoleTracks.guard, nextDays.length),
+      }
+      return applyMediumTargets(adjustedTracks, nextDays)
     })
   }
 
@@ -2102,6 +2120,7 @@ function App() {
               <button
                 type="button"
                 className="score-step-btn"
+                disabled={editingForcedScore !== undefined}
                 onClick={() => setEditingScore((prev) => clampParticipantScore(prev - 1))}
                 aria-label="数値を1下げる"
               >
@@ -2111,12 +2130,14 @@ function App() {
                 type="number"
                 min={0}
                 max={10}
-                value={editingScore}
+                value={editingForcedScore ?? editingScore}
+                disabled={editingForcedScore !== undefined}
                 onChange={(event) => setEditingScore(clampParticipantScore(Number(event.target.value)))}
               />
               <button
                 type="button"
                 className="score-step-btn"
+                disabled={editingForcedScore !== undefined}
                 onClick={() => setEditingScore((prev) => clampParticipantScore(prev + 1))}
                 aria-label="数値を1上げる"
               >

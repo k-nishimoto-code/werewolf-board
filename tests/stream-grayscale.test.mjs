@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { projectStreamGrayscale, projectRoleGrayscale, groupStreamGrayscale, grayscaleColors } from '../src/grayscale.ts'
+import { projectStreamGrayscale, projectRoleGrayscale, groupStreamGrayscale, grayscaleColors, applyAutomaticGrayscaleScores } from '../src/grayscale.ts'
 
 const players = Array.from({ length: 13 }, (_, i) => ({
   id: String(i + 1),
@@ -70,7 +70,7 @@ test('exclude self and confirmed roles independently, restore on uncheck, and do
   assert.deepEqual(projectStreamGrayscale([{ ...players[0], isSelf: true }], new Set(), true), [])
 })
 
-test('CO actors are excluded from the strip; only white results from confirmed seers are excluded', () => {
+test('CO actors and both result colors from self/confirmed seers are excluded', () => {
   const roster = players.map(p => ({...p, isConfirmedRole: ['1','4'].includes(p.id)}))
   const white = targetId => ({targetId, result:'白'})
   const black = targetId => ({targetId, result:'黒'})
@@ -84,12 +84,15 @@ test('CO actors are excluded from the strip; only white results from confirmed s
     guard:[{playerId:'4', results:[white('12')]}],
   }
   const ids = () => projectStreamGrayscale(roster, new Set(['13']), true, roles).map(p=>p.id)
-  assert.deepEqual(ids(), ['5','7','9','10','11','12'])
+  assert.deepEqual(ids(), ['5','9','10','11','12'])
   roster[0].isConfirmedRole = false
   assert.deepEqual(ids(), ['5','6','7','8','9','10','11','12'])
   roster[0].isConfirmedRole = true
   roles.seer[0].results[0] = black('6')
-  assert.deepEqual(ids(), ['5','6','7','9','10','11','12'])
+  assert.deepEqual(ids(), ['5','9','10','11','12'])
+  roster[0].isSelf = true
+  roster[0].isConfirmedRole = false
+  assert.deepEqual(ids(), ['5','9','10','11','12'])
   roles.seer[0].playerId = ''
   assert.deepEqual(ids(), ['5','6','7','8','9','10','11','12'])
   assert.equal(projectStreamGrayscale(roster,new Set(),false,roles),undefined)
@@ -101,4 +104,26 @@ test('role swatches retain participant identity and entered score, without sendi
     {id:'1',name:roster[0].name,score:0},
     {id:'2',name:roster[1].name,score:10},
   ])
+})
+
+test('self and confirmed score ten; opposing claims and black result on self score zero; unrelated scores preserved', () => {
+  const roster = players.map(p => ({...p, score: 6, isSelf:p.id==='1', isConfirmedRole:p.id==='6'}))
+  const roles = {
+    seer:[{playerId:'2',results:[{targetId:'1',result:'黒'}]}, {playerId:'3',results:[{targetId:'1',result:'白'}]}],
+    medium:[{playerId:'1',results:[]},{playerId:'4',results:[]}],
+    guard:[{playerId:'5',results:[]}],
+  }
+  const applied = applyAutomaticGrayscaleScores(roster, roles)
+  assert.deepEqual(applied.slice(0,6).map(p=>p.score),[10,0,6,0,6,10])
+  assert.equal(roster[0].score,6)
+  assert.equal(applyAutomaticGrayscaleScores(applied,roles),applied)
+  roles.guard.push({playerId:'1',results:[]})
+  const updated = applyAutomaticGrayscaleScores(applied,roles)
+  assert.equal(updated[4].score,0)
+  roles.seer[1].results[0].result='黒'
+  assert.equal(applyAutomaticGrayscaleScores(updated,roles)[2].score,0)
+  roles.seer[0].results[0].result='白'
+  const corrected = applyAutomaticGrayscaleScores(updated,roles)
+  assert.equal(corrected[1].score,0) // committed scores are not silently restored
+  assert.equal(applyAutomaticGrayscaleScores(corrected.map(p=>p.id==='2'?{...p,score:7}:p),roles)[1].score,7)
 })
