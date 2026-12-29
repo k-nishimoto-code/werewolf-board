@@ -1,6 +1,6 @@
 ﻿import { useEffect, useMemo, useRef, useState, type ChangeEvent, type SetStateAction } from 'react'
 import './App.css'
-import { applyAutomaticGrayscaleScores, getAutomaticGrayscaleScores, projectRoleGrayscale, projectStreamGrayscale } from './grayscale'
+import { applyAutomaticGrayscaleScores, assignSelfParticipant, getAutomaticGrayscaleScores, projectRoleGrayscale, projectStreamGrayscale } from './grayscale'
 import jinroIcon from './assets/JINRO_ICON.png'
 
 import {
@@ -21,6 +21,7 @@ type Participant = {
   note: string
   isSelf?: boolean
   isConfirmedRole?: boolean
+  manualScore?: number
 }
 
 type RoleTrack = {
@@ -318,7 +319,7 @@ const normalizeImportedParticipants = (source: unknown): Participant[] => {
   if (!Array.isArray(source)) {
     return []
   }
-  return source
+  const participants = source
     .map((item): Participant | null => {
       const obj = toObject(item)
       if (!obj) {
@@ -328,9 +329,14 @@ const normalizeImportedParticipants = (source: unknown): Participant[] => {
       const name = typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : '名前未設定'
       const score = clampParticipantScore(Number(obj.score))
       const note = typeof obj.note === 'string' ? obj.note : ''
-      return { id, name, score, note, isSelf: obj.isSelf === true, isConfirmedRole: obj.isConfirmedRole === true }
+      const manualScore = typeof obj.manualScore === 'number' && Number.isFinite(obj.manualScore)
+        ? clampParticipantScore(obj.manualScore)
+        : undefined
+      return { id, name, score, note, isSelf: obj.isSelf === true, isConfirmedRole: obj.isConfirmedRole === true, manualScore }
     })
     .filter((item): item is Participant => item !== null)
+  const firstSelf = participants.find(player => player.isSelf)
+  return firstSelf ? assignSelfParticipant(participants, firstSelf.id) : participants
 }
 
 const normalizeImportedDays = (source: unknown): DayRecord[] => {
@@ -508,7 +514,7 @@ function App() {
   const editingForcedScore = editingId === null ? undefined : getAutomaticGrayscaleScores(
     participants.map(player => player.id === editingId
       ? { ...player, isSelf: editingIsSelf, isConfirmedRole: editingIsConfirmedRole }
-      : player),
+      : editingIsSelf && player.isSelf ? { ...player, isSelf: false } : player),
     roleTracks,
   ).get(editingId)
   const [isEditDeleteVisible, setIsEditDeleteVisible] = useState(true)
@@ -810,20 +816,23 @@ function App() {
 
   const closeEditPopup = (): void => {
     if (editingId) {
-      setParticipants((prev) =>
-        prev.map((player) =>
+      setParticipants((prev) => {
+        const updated = prev.map((player) =>
           player.id === editingId
             ? {
                 ...player,
                 name: editingName.trim() || '名前未設定',
-                score: editingForcedScore ?? clampParticipantScore(editingScore),
+                // The editor holds the manual value, even when displaying a forced score.
+                score: clampParticipantScore(editingScore),
+                manualScore: player.manualScore === undefined ? undefined : clampParticipantScore(editingScore),
                 note: editingNote,
                 isSelf: editingIsSelf,
                 isConfirmedRole: editingIsConfirmedRole,
               }
             : player,
-        ),
-      )
+        )
+        return editingIsSelf ? assignSelfParticipant(updated, editingId) : updated
+      })
     }
     setEditingId(null)
     setEditingName('')
@@ -852,7 +861,7 @@ function App() {
 
     setEditingId(id)
     setEditingName(target.name)
-    setEditingScore(clampParticipantScore(target.score))
+    setEditingScore(clampParticipantScore(target.manualScore ?? target.score))
     setEditingNote(target.note)
     setEditingIsSelf(target.isSelf === true)
     setEditingIsConfirmedRole(target.isConfirmedRole === true)

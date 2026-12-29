@@ -21,6 +21,8 @@ function getParticipantNumber(name: string): number | null {
 type GrayscaleSourceParticipant = StreamGrayscaleParticipant & {
   isSelf?: boolean
   isConfirmedRole?: boolean
+  // Saved only while an automatic rule overrides the manual score.
+  manualScore?: number
 }
 
 type GrayscaleRoleTrack = {
@@ -72,6 +74,16 @@ export const getAutomaticGrayscaleScores = (
       scores.set(track.playerId, 0)
     }
   }
+  // A black result from a self/confirmed seer determines the target's score.
+  // White is not necessarily village-aligned, so it only affects strip visibility.
+  const players = new Map(participants.map(player => [player.id, player]))
+  for (const track of roleTracks.seer) {
+    const seer = players.get(track.playerId)
+    if (!seer || (!seer.isSelf && !seer.isConfirmedRole)) continue
+    for (const result of track.results) {
+      if (result.result === '黒' && playerIds.has(result.targetId)) scores.set(result.targetId, 0)
+    }
+  }
   // Explicit self/confirmed flags take precedence if contradictory data is entered.
   for (const player of participants) {
     if (player.isSelf || player.isConfirmedRole) scores.set(player.id, 10)
@@ -87,11 +99,29 @@ export const applyAutomaticGrayscaleScores = <T extends GrayscaleSourceParticipa
   let changed = false
   const result = participants.map(player => {
     const score = scores.get(player.id)
-    if (score === undefined || score === player.score) return player
+    if (score === undefined) {
+      if (player.manualScore === undefined) return player
+      changed = true
+      return { ...player, score: player.manualScore, manualScore: undefined }
+    }
+    const manualScore = player.manualScore ?? player.score
+    if (score === player.score && player.manualScore === manualScore) return player
     changed = true
-    return { ...player, score }
+    return { ...player, score, manualScore }
   })
   return changed ? result : participants
+}
+
+// Self is unique. Applying a new self selection clears the previous one.
+export const assignSelfParticipant = <T extends GrayscaleSourceParticipant>(
+  participants: T[],
+  selfId: string,
+): T[] => {
+  if (!participants.some(player => player.id === selfId)) return participants
+  return participants.map(player => {
+    const isSelf = player.id === selfId
+    return Boolean(player.isSelf) === isSelf ? player : { ...player, isSelf }
+  })
 }
 
 export const projectRoleGrayscale = (

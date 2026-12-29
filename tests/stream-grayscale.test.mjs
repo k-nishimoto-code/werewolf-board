@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { projectStreamGrayscale, projectRoleGrayscale, groupStreamGrayscale, grayscaleColors, applyAutomaticGrayscaleScores } from '../src/grayscale.ts'
+import { projectStreamGrayscale, projectRoleGrayscale, groupStreamGrayscale, grayscaleColors, applyAutomaticGrayscaleScores, assignSelfParticipant } from '../src/grayscale.ts'
 
 const players = Array.from({ length: 13 }, (_, i) => ({
   id: String(i + 1),
@@ -124,6 +124,49 @@ test('self and confirmed score ten; opposing claims and black result on self sco
   assert.equal(applyAutomaticGrayscaleScores(updated,roles)[2].score,0)
   roles.seer[0].results[0].result='白'
   const corrected = applyAutomaticGrayscaleScores(updated,roles)
-  assert.equal(corrected[1].score,0) // committed scores are not silently restored
+  assert.equal(corrected[1].score,6) // last automatic reason gone: restore the manual score
   assert.equal(applyAutomaticGrayscaleScores(corrected.map(p=>p.id==='2'?{...p,score:7}:p),roles)[1].score,7)
+})
+
+test('confirmed or self seer black targets score zero, white keeps manual value, tentative confirmed CO rivals unaffected', () => {
+  const roster = players.map(p => ({...p, score:7, isConfirmedRole:p.id==='1'}))
+  const roles = {
+    seer:[
+      {playerId:'1',results:[{targetId:'2', result:'黒'},{targetId:'3', result:'白'}]},
+      {playerId:'4',results:[{targetId:'1', result:'黒'},{targetId:'5', result:'黒'}]},
+    ],
+    medium:[{playerId:'2',results:[]}],guard:[],
+  }
+  let applied = applyAutomaticGrayscaleScores(roster,roles)
+  assert.deepEqual(applied.slice(0,5).map(p=>p.score),[10,0,7,7,7])
+  assert.equal(applied[1].manualScore,7)
+  applied = applyAutomaticGrayscaleScores(applied.map(p=>({...p,isConfirmedRole:false})),roles)
+  assert.deepEqual(applied.slice(0,5).map(p=>p.score),[7,7,7,7,7])
+  applied = applyAutomaticGrayscaleScores(assignSelfParticipant(applied,'1'),roles)
+  assert.deepEqual(applied.slice(0,5).map(p=>p.score),[10,0,7,0,7])
+  // Switching self restores former automatic scores and applies new ones.
+  applied = applyAutomaticGrayscaleScores(assignSelfParticipant(applied,'6'),roles)
+  assert.deepEqual(applied.slice(0,6).map(p=>p.score),[7,7,7,7,7,10])
+  assert.deepEqual(applied.filter(p=>p.isSelf).map(p=>p.id),['6'])
+})
+test('overlapping automatic reasons retain original manual value across JSON and restore only when all reasons end', () => {
+  const roster = players.map(p=>({...p,score:4,isSelf:p.id==='1'}))
+  const roles = {
+    seer:[{playerId:'2',results:[{targetId:'1',result:'黒'}]}],
+    medium:[{playerId:'1',results:[]},{playerId:'2',results:[]}],
+    guard:[],
+  }
+  let applied = applyAutomaticGrayscaleScores(roster,roles)
+  assert.equal(applied[1].score,0)
+  assert.equal(applied[1].manualScore,4)
+  applied=JSON.parse(JSON.stringify(applied))
+  roles.seer[0].results[0].result='白'
+  applied=applyAutomaticGrayscaleScores(applied,roles)
+  assert.equal(applied[1].score,0)
+  assert.equal(applied[1].manualScore,4)
+  roles.medium[1].playerId=''
+  applied=applyAutomaticGrayscaleScores(applied,roles)
+  assert.equal(applied[1].score,4)
+  assert.equal(applied[1].manualScore,undefined)
+  assert.equal('manualScore' in projectRoleGrayscale(applyAutomaticGrayscaleScores(roster,roles),roles.seer)[0],false)
 })
