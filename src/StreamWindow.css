@@ -258,3 +258,14 @@
     flex-basis: max-content;
   }
 }
+
+/* Same grayscale palette as the participant strip; a border keeps white visible. */
+.stream-role-grayscale-swatch {
+  display: inline-block;
+  width: 0.82em;
+  height: 0.82em;
+  border: 1px solid #6b7280;
+  margin-right: 0.35em;
+  vertical-align: -0.04em;
+  box-sizing: border-box;
+}

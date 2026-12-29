@@ -8,6 +8,8 @@ export type StreamRoleResultItem = {
   id: string
   roleLabel: string
   actorName: string
+  // Optional for compatibility with older overlay payloads.
+  actorId?: string
   targetName: string
   resultMark: string
   resultText: string
@@ -29,6 +31,7 @@ export type StreamOverlayPayload = {
   comment: string
   // Absent for old overlay payloads or when grayscale is disabled.
   grayscale?: StreamGrayscaleParticipant[]
+  roleGrayscaleByLabel?: Partial<Record<'占い師' | '霊媒師' | '騎士', StreamGrayscaleParticipant[]>>
 }
 
 export const readStreamOverlayPayload = (): StreamOverlayPayload | null => {

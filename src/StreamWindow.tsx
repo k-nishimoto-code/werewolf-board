@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import './StreamWindow.css'
 import StreamGrayscale from './StreamGrayscale'
+import { grayscaleColors } from './grayscale'
 import {
   readStreamOverlayPayload,
   STREAM_OVERLAY_STORAGE_KEY,
@@ -11,7 +12,20 @@ import {
 
 type StreamRoleSection = {
   title: '占い師' | '霊媒師' | '騎士'
-  lines: string[]
+  lines: StreamRoleLine[]
+}
+
+type StreamRoleLine = { key: string; text: string; score?: number }
+
+function RoleLine({ line }: { line: StreamRoleLine }) {
+  const score = line.score
+  const validScore = typeof score === 'number' && Number.isInteger(score) && score >= 0 && score <= 10
+  return (
+    <p>
+      {validScore && <span className="stream-role-grayscale-swatch" style={{ background: grayscaleColors(score).background }} aria-label={`評価 ${score}`} title={`評価 ${score}`} data-score={score} />}
+      {line.text}
+    </p>
+  )
 }
 
 const ROLE_SECTION_ORDER: StreamRoleSection['title'][] = ['占い師', '霊媒師', '騎士']
@@ -112,6 +126,7 @@ function StreamWindow() {
       return ROLE_SECTION_ORDER.map((title) => ({ title, lines: [] }))
     }
 
+    const useRoleGrayscale = Array.isArray(payload.grayscale) && payload.roleGrayscaleByLabel !== undefined
     const groupedByRole = new Map<string, Map<string, string[]>>()
 
     payload.daySummaries.forEach((summary) => {
@@ -122,15 +137,26 @@ function StreamWindow() {
         }
 
         const roleMap = groupedByRole.get(item.roleLabel) ?? new Map<string, string[]>()
-        const actorChunks = roleMap.get(item.actorName) ?? []
+        const actorKey = useRoleGrayscale ? (item.actorId ?? item.actorName) : item.actorName
+        const actorChunks = roleMap.get(actorKey) ?? []
         actorChunks.push(chunk)
-        roleMap.set(item.actorName, actorChunks)
+        roleMap.set(actorKey, actorChunks)
         groupedByRole.set(item.roleLabel, roleMap)
       })
     })
 
     return ROLE_SECTION_ORDER.map((title) => {
       const roleMap = groupedByRole.get(title)
+      const scoredActors = useRoleGrayscale ? payload.roleGrayscaleByLabel?.[title] : undefined
+      if (scoredActors) {
+        return {
+          title,
+          lines: scoredActors.map(({ id, name, score }) => {
+            const chunks = roleMap?.get(id) ?? roleMap?.get(name) ?? []
+            return { key: id, text: `${name}：${chunks.join(' ')}`, score }
+          }),
+        }
+      }
       const actorNames = payload.roleActorsByLabel[title] ?? []
       const actorNameSet = new Set<string>([
         ...actorNames,
@@ -138,7 +164,7 @@ function StreamWindow() {
       ])
       const lines = [...actorNameSet].map((actorName) => {
         const chunks = roleMap?.get(actorName) ?? []
-        return chunks.length > 0 ? `${actorName}：${chunks.join(' ')}` : `${actorName}：`
+        return { key: actorName, text: `${actorName}：${chunks.join(' ')}` }
       })
       return { title, lines }
     })
@@ -170,7 +196,7 @@ function StreamWindow() {
               {(roleSectionMap.get('占い師')?.length ?? 0) > 0 ? (
                 <div className="stream-lines">
                   {roleSectionMap.get('占い師')!.map((line) => (
-                    <p key={`占い師-${line}`}>{line}</p>
+                    <RoleLine key={line.key} line={line} />
                   ))}
                 </div>
               ) : (
@@ -185,7 +211,7 @@ function StreamWindow() {
               {(roleSectionMap.get('騎士')?.length ?? 0) > 0 ? (
                 <div className="stream-lines">
                   {roleSectionMap.get('騎士')!.map((line) => (
-                    <p key={`騎士-${line}`}>{line}</p>
+                    <RoleLine key={line.key} line={line} />
                   ))}
                 </div>
               ) : (
@@ -207,7 +233,7 @@ function StreamWindow() {
               {(roleSectionMap.get('霊媒師')?.length ?? 0) > 0 ? (
                 <div className="stream-lines">
                   {roleSectionMap.get('霊媒師')!.map((line) => (
-                    <p key={`霊媒師-${line}`}>{line}</p>
+                    <RoleLine key={line.key} line={line} />
                   ))}
                 </div>
               ) : (

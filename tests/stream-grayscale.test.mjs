@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { projectStreamGrayscale, groupStreamGrayscale, grayscaleColors } from '../src/grayscale.ts'
+import { projectStreamGrayscale, projectRoleGrayscale, groupStreamGrayscale, grayscaleColors } from '../src/grayscale.ts'
 
 const players = Array.from({ length: 13 }, (_, i) => ({
   id: String(i + 1),
@@ -68,4 +68,37 @@ test('exclude self and confirmed roles independently, restore on uncheck, and do
   source[2].isSelf = false
   assert.deepEqual(projectStreamGrayscale(source, dead, true).map(p => p.id), ['1', '2', ...players.slice(4).map(p => p.id)])
   assert.deepEqual(projectStreamGrayscale([{ ...players[0], isSelf: true }], new Set(), true), [])
+})
+
+test('CO actors are excluded from the strip; only white results from confirmed seers are excluded', () => {
+  const roster = players.map(p => ({...p, isConfirmedRole: ['1','4'].includes(p.id)}))
+  const white = targetId => ({targetId, result:'白'})
+  const black = targetId => ({targetId, result:'黒'})
+  const roles = {
+    seer: [
+      { playerId:'1', results:[white('6'), black('7'), white('8'), white('missing')] },
+      { playerId:'2', results:[white('9')] },
+      { playerId:'missing', results:[white('10')] },
+    ],
+    medium:[{playerId:'3', results:[white('11')]}],
+    guard:[{playerId:'4', results:[white('12')]}],
+  }
+  const ids = () => projectStreamGrayscale(roster, new Set(['13']), true, roles).map(p=>p.id)
+  assert.deepEqual(ids(), ['5','7','9','10','11','12'])
+  roster[0].isConfirmedRole = false
+  assert.deepEqual(ids(), ['5','6','7','8','9','10','11','12'])
+  roster[0].isConfirmedRole = true
+  roles.seer[0].results[0] = black('6')
+  assert.deepEqual(ids(), ['5','6','7','9','10','11','12'])
+  roles.seer[0].playerId = ''
+  assert.deepEqual(ids(), ['5','6','7','8','9','10','11','12'])
+  assert.equal(projectStreamGrayscale(roster,new Set(),false,roles),undefined)
+})
+test('role swatches retain participant identity and entered score, without sending notes or flags', () => {
+  const roster = players.map((p,i) => ({...p,score:i===0?0:i===1?10:5,isConfirmedRole:i===0}))
+  const tracks = ['1','2','1','missing',''].map(playerId=>({playerId,results:[]}))
+  assert.deepEqual(projectRoleGrayscale(roster,tracks),[
+    {id:'1',name:roster[0].name,score:0},
+    {id:'2',name:roster[1].name,score:10},
+  ])
 })

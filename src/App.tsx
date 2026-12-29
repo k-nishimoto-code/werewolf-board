@@ -1,6 +1,6 @@
 ﻿import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import './App.css'
-import { projectStreamGrayscale } from './grayscale'
+import { projectRoleGrayscale, projectStreamGrayscale } from './grayscale'
 import jinroIcon from './assets/JINRO_ICON.png'
 
 import {
@@ -564,6 +564,7 @@ function App() {
             id: `${role}-${track.id}-${dayIndex}`,
             roleLabel: ROLE_LABELS[role],
             actorName,
+            actorId: track.playerId,
             targetName,
             resultMark,
             resultText,
@@ -605,7 +606,12 @@ function App() {
           .filter((name) => name !== ''),
       },
       comment: streamComment,
-      grayscale: projectStreamGrayscale(participants, deadPlayerIds, showStreamGrayscale),
+      grayscale: projectStreamGrayscale(participants, deadPlayerIds, showStreamGrayscale, roleTracks),
+      roleGrayscaleByLabel: showStreamGrayscale ? {
+        占い師: projectRoleGrayscale(participants, roleTracks.seer),
+        霊媒師: projectRoleGrayscale(participants, roleTracks.medium),
+        騎士: projectRoleGrayscale(participants, roleTracks.guard),
+      } : undefined,
     }),
     [activeVoteDayIndex, participantNameMap, roleTracks, streamComment, streamDaySummaries, participants, deadPlayerIds, showStreamGrayscale],
   )

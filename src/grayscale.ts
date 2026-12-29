@@ -23,16 +23,63 @@ type GrayscaleSourceParticipant = StreamGrayscaleParticipant & {
   isConfirmedRole?: boolean
 }
 
+type GrayscaleRoleTrack = {
+  playerId: string
+  results: readonly { targetId: string; result: string }[]
+}
+
+type GrayscaleRoleTracks = Record<'seer' | 'medium' | 'guard', readonly GrayscaleRoleTrack[]>
+
+export const getRoleGrayscaleExclusions = (
+  participants: readonly GrayscaleSourceParticipant[],
+  roleTracks: GrayscaleRoleTracks,
+): ReadonlySet<string> => {
+  const players = new Map(participants.map(player => [player.id, player]))
+  const excluded = new Set<string>()
+  for (const tracks of Object.values(roleTracks)) {
+    for (const track of tracks) {
+      if (players.has(track.playerId)) excluded.add(track.playerId)
+    }
+  }
+  for (const track of roleTracks.seer) {
+    if (!players.get(track.playerId)?.isConfirmedRole) continue
+    for (const result of track.results) {
+      if (result.result === '白' && players.has(result.targetId)) excluded.add(result.targetId)
+    }
+  }
+  return excluded
+}
+
+export const projectRoleGrayscale = (
+  participants: readonly GrayscaleSourceParticipant[],
+  tracks: readonly GrayscaleRoleTrack[],
+): StreamGrayscaleParticipant[] => {
+  const players = new Map(participants.map(player => [player.id, player]))
+  const result: StreamGrayscaleParticipant[] = []
+  const seen = new Set<string>()
+  for (const { playerId } of tracks) {
+    const player = players.get(playerId)
+    if (!player || seen.has(playerId)) continue
+    seen.add(playerId)
+    const { id, name, score } = player
+    result.push({ id, name, score })
+  }
+  return result
+}
+
 export const projectStreamGrayscale = (
   participants: readonly GrayscaleSourceParticipant[],
   deadIds: ReadonlySet<string>,
   enabled: boolean,
-): StreamGrayscaleParticipant[] | undefined =>
-  enabled
-    ? participants
-        .filter(({ id, isSelf, isConfirmedRole }) => !deadIds.has(id) && !isSelf && !isConfirmedRole)
-        .map(({ id, name, score }) => ({ id, name, score }))
-    : undefined
+  roleTracks?: GrayscaleRoleTracks,
+): StreamGrayscaleParticipant[] | undefined => {
+  if (!enabled) return undefined
+  const roleExclusions = roleTracks ? getRoleGrayscaleExclusions(participants, roleTracks) : new Set<string>()
+  return participants
+    .filter(({ id, isSelf, isConfirmedRole }) => !deadIds.has(id) && !isSelf && !isConfirmedRole && !roleExclusions.has(id))
+    .map(({ id, name, score }) => ({ id, name, score }))
+}
+
 
 export const groupStreamGrayscale = (
   participants: readonly StreamGrayscaleParticipant[],
