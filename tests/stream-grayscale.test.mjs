@@ -18,13 +18,13 @@ test('全員5は空区画なしの1グループ、番号順', () => {
   assert.equal(shuffled[0].id, '13')
 })
 
-test('評価が分かれると必要な区画だけ昇順、同点は番号順', () => {
+test('評価が分かれると必要な区画だけ降順、同点は番号順', () => {
   const scored = players.map((p, i) => ({ ...p, score: [3, 6, 2, 5, 8, 5, 3, 9, 6, 5, 2, 8, 5][i] }))
   const groups = groupStreamGrayscale(scored)
-  assert.deepEqual(groups.map(g => g.score), [2, 3, 5, 6, 8, 9])
-  assert.deepEqual(groups.map(g => g.participants.length), [2, 2, 4, 2, 2, 1])
-  assert.deepEqual(groups[0].participants.map(p => p.id), ['3', '11'])
-  assert.deepEqual(groups[2].participants.map(p => p.id), ['4', '6', '10', '13'])
+  assert.deepEqual(groups.map(g => g.score), [9, 8, 6, 5, 3, 2])
+  assert.deepEqual(groups.map(g => g.participants.length), [1, 2, 2, 4, 2, 2])
+  assert.deepEqual(groups[5].participants.map(p => p.id), ['3', '11'])
+  assert.deepEqual(groups[3].participants.map(p => p.id), ['4', '6', '10', '13'])
 })
 
 test('配信公開はオプトイン、死亡者除外、個人メモを送信しない', () => {
@@ -50,8 +50,8 @@ test('0と10、無効値、空配列', () => {
   const groups = groupStreamGrayscale([
     ...[0, 10, -1, 11, 1.5, NaN].map((score, i) => ({ id: String(i), name: 'A', score })),
   ])
-  assert.deepEqual(groups.map(g => g.score), [0, 10])
+  assert.deepEqual(groups.map(g => g.score), [10, 0])
   assert.deepEqual(groupStreamGrayscale([]), [])
-  assert.equal(grayscaleColors(0).background, 'rgb(244, 244, 244)')
-  assert.equal(grayscaleColors(10).background, 'rgb(16, 16, 16)')
+  assert.equal(grayscaleColors(0).background, 'rgb(16, 16, 16)')
+  assert.equal(grayscaleColors(10).background, 'rgb(244, 244, 244)')
 })

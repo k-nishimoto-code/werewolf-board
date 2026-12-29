@@ -1876,7 +1876,7 @@ function App() {
             checked={showStreamGrayscale}
             onChange={(event) => setShowStreamGrayscale(event.target.checked)}
           />
-          グレースケールを配信に表示（0：白、10：黒）
+          グレースケールを配信に表示（0：黒、10：白）
         </label>
       </section>
       <section className="free-memo">

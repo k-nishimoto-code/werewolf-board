@@ -160,7 +160,7 @@ function StreamWindow() {
 
         <div className="stream-grid">
           <div className="stream-column">
-            <section className="stream-block">
+            <section className="stream-block stream-block--inline">
               <h2>【吊り】</h2>
               <p>{executedHistory}</p>
             </section>
@@ -197,7 +197,7 @@ function StreamWindow() {
           </div>
 
           <div className="stream-column">
-            <section className="stream-block">
+            <section className="stream-block stream-block--inline">
               <h2>【噛み】</h2>
               <p>{bittenHistory}</p>
             </section>
@@ -217,7 +217,7 @@ function StreamWindow() {
               )}
             </section>
 
-            <section className="stream-block">
+            <section className="stream-block stream-block--inline">
               <h2>【コメント】</h2>
               <p>{payload?.comment ?? ''}</p>
             </section>

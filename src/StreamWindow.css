@@ -140,6 +140,18 @@
   gap: 3px;
 }
 
+/* The short histories and comment can share one line with their headings.
+   Long content wraps inside the value column, without shifting the heading. */
+.stream-strip--grayscale .stream-block--inline {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+}
+
+.stream-strip--grayscale .stream-block--inline h2 {
+  white-space: nowrap;
+}
+
 .stream-grayscale {
   border: 1px solid #d1d5db;
   padding: 7px 10px 9px;

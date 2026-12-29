@@ -35,6 +35,7 @@ export const groupStreamGrayscale = (
   const groups = new Map<number, StreamGrayscaleParticipant[]>()
 
   for (const participant of participants) {
+    // Scores: 0 is black, 10 is white. Display white-to-black (descending).
     // Score values from the editor and imported boards are already normalized.
     // Ignore invalid values if an older or malformed overlay sends one.
     if (!Number.isInteger(participant.score) || participant.score < 0 || participant.score > 10) continue
@@ -44,7 +45,7 @@ export const groupStreamGrayscale = (
   }
 
   return [...groups]
-    .sort(([left], [right]) => left - right)
+    .sort(([left], [right]) => right - left)
     .map(([score, members]) => ({
       score,
       participants: members.sort((left, right) => {
@@ -58,7 +59,7 @@ export const groupStreamGrayscale = (
 }
 
 export const grayscaleColors = (score: number): { background: string; foreground: string } => {
-  const channel = Math.round(244 - 22.8 * score)
+  const channel = Math.round(16 + 22.8 * score)
   return {
     background: `rgb(${channel}, ${channel}, ${channel})`,
     // Choose black or white for sufficient contrast at each level.
