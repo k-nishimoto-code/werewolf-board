@@ -876,3 +876,18 @@ textarea {
     width: 100%;
   }
 }
+
+.stream-grayscale-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  margin-top: 0.65rem;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.stream-grayscale-toggle input {
+  flex: 0 0 auto;
+  margin: 0.15rem 0 0;
+}

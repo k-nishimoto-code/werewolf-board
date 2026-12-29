@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import './StreamWindow.css'
+import StreamGrayscale from './StreamGrayscale'
 import {
   readStreamOverlayPayload,
   STREAM_OVERLAY_STORAGE_KEY,
@@ -148,9 +149,11 @@ function StreamWindow() {
     [roleSections],
   )
 
+  const grayscale = Array.isArray(payload?.grayscale) ? payload.grayscale : null
+
   return (
     <main className="stream-window">
-      <section className="stream-strip">
+      <section className={grayscale === null ? 'stream-strip' : 'stream-strip stream-strip--grayscale'}>
         <div className="stream-strip-head">
           <p>{payload ? `${payload.latestDayNumber}日目まで表示中` : '本体画面の入力待ち'}</p>
         </div>
@@ -220,6 +223,7 @@ function StreamWindow() {
             </section>
           </div>
         </div>
+        {grayscale !== null && <StreamGrayscale participants={grayscale} /> }
       </section>
     </main>
   )

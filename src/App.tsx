@@ -1,5 +1,6 @@
 ﻿import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import './App.css'
+import { projectStreamGrayscale } from './grayscale'
 import jinroIcon from './assets/JINRO_ICON.png'
 
 import {
@@ -488,6 +489,8 @@ function App() {
   const [editingNote, setEditingNote] = useState('')
   const [isEditDeleteVisible, setIsEditDeleteVisible] = useState(true)
   const [streamComment, setStreamComment] = useState('')
+  // Publishing the previously private participant scores is opt-in.
+  const [showStreamGrayscale, setShowStreamGrayscale] = useState(false)
   const [freeMemo, setFreeMemo] = useState('')
   const [openResultPickerKey, setOpenResultPickerKey] = useState<string | null>(null)
   const [isHelpOpen, setIsHelpOpen] = useState(false)
@@ -598,8 +601,9 @@ function App() {
           .filter((name) => name !== ''),
       },
       comment: streamComment,
+      grayscale: projectStreamGrayscale(participants, deadPlayerIds, showStreamGrayscale),
     }),
-    [activeVoteDayIndex, participantNameMap, roleTracks, streamComment, streamDaySummaries],
+    [activeVoteDayIndex, participantNameMap, roleTracks, streamComment, streamDaySummaries, participants, deadPlayerIds, showStreamGrayscale],
   )
 
   useEffect(() => {
@@ -747,6 +751,7 @@ function App() {
     setActiveVoteDayIndex(nextActiveVoteDayIndex)
     setFreeMemo(nextFreeMemo)
     setStreamComment(nextStreamComment)
+    setShowStreamGrayscale(false)
     setOpenResultPickerKey(null)
     setIsImportOpen(false)
     closeEditPopupWithoutSaving()
@@ -1865,6 +1870,14 @@ function App() {
           placeholder="配信用ウィンドウに表示するコメントを入力できます。"
           rows={2}
         />
+        <label className="stream-grayscale-toggle">
+          <input
+            type="checkbox"
+            checked={showStreamGrayscale}
+            onChange={(event) => setShowStreamGrayscale(event.target.checked)}
+          />
+          グレースケールを配信に表示（0：白、10：黒）
+        </label>
       </section>
       <section className="free-memo">
         <h2>フリーメモ</h2>

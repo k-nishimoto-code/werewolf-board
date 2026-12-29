@@ -117,3 +117,132 @@
     font-size: 12.1px;
   }
 }
+
+/* Maintain the original grid when hidden. When shown, reduce only spacing
+   to leave more room for the horizontal grayscale in the 1800 × 360 window. */
+.stream-strip--grayscale {
+  grid-template-rows: auto auto auto;
+  align-content: start;
+  padding: 8px 16px;
+  gap: 6px;
+}
+
+.stream-strip--grayscale .stream-strip-head {
+  padding-bottom: 5px;
+}
+
+.stream-strip--grayscale .stream-column {
+  gap: 6px;
+}
+
+.stream-strip--grayscale .stream-block {
+  padding: 6px 10px;
+  gap: 3px;
+}
+
+.stream-grayscale {
+  border: 1px solid #d1d5db;
+  padding: 7px 10px 9px;
+  min-width: 0;
+}
+
+.stream-grayscale-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-size: 12.1px;
+}
+
+.stream-grayscale-heading h2 {
+  font-size: inherit;
+  margin: 0 3px 0 0;
+}
+
+.stream-grayscale-axis {
+  flex: 1 1 0;
+  height: 1px;
+  background: #9ca3af;
+  position: relative;
+  align-self: center;
+}
+
+.stream-grayscale-axis::after {
+  content: '';
+  border: solid #9ca3af;
+  border-width: 0 1px 1px 0;
+  padding: 2px;
+  transform: rotate(-45deg);
+  position: absolute;
+  right: 0;
+  top: -2px;
+}
+
+.stream-grayscale-groups {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.stream-grayscale-group {
+  /* Intrinsic text width plus extra space proportional to the number of
+     participants. No fixed slots or empty score buckets. */
+  display: flex;
+  flex-flow: column nowrap;
+  flex-basis: auto;
+  flex-shrink: 1;
+  min-width: 0;
+  gap: 3px;
+  border: 1px solid #9ca3af;
+  border-radius: 5px;
+  padding: 3px;
+}
+
+.stream-grayscale-score,
+.stream-grayscale-name {
+  background: var(--gray-bg);
+  color: var(--gray-fg);
+  border-radius: 3px;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.25;
+  padding: 3px 4px;
+}
+
+.stream-grayscale-score {
+  font-size: 12px;
+}
+
+.stream-grayscale-members {
+  display: flex;
+  gap: 3px;
+  flex: 1 1 auto;
+  align-items: stretch;
+}
+
+.stream-grayscale-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.stream-grayscale-empty {
+  margin: 0;
+  color: #6b7280;
+  font-size: 12px;
+}
+
+@media (max-width: 900px) {
+  .stream-grayscale-groups,
+  .stream-grayscale-members {
+    flex-wrap: wrap;
+  }
+
+  .stream-grayscale-name {
+    flex-basis: max-content;
+  }
+}

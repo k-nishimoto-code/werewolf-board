@@ -1,3 +1,5 @@
+import type { StreamGrayscaleParticipant } from './grayscale'
+
 export const STREAM_WINDOW_QUERY_KEY = 'view'
 export const STREAM_WINDOW_QUERY_VALUE = 'stream'
 export const STREAM_OVERLAY_STORAGE_KEY = 'werewolf-board-stream-overlay'
@@ -25,6 +27,8 @@ export type StreamOverlayPayload = {
   daySummaries: StreamDaySummary[]
   roleActorsByLabel: Partial<Record<'占い師' | '霊媒師' | '騎士', string[]>>
   comment: string
+  // Absent for old overlay payloads or when grayscale is disabled.
+  grayscale?: StreamGrayscaleParticipant[]
 }
 
 export const readStreamOverlayPayload = (): StreamOverlayPayload | null => {
