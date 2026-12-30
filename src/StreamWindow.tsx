@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import './StreamWindow.css'
+import MultiRoleStream from './MultiRoleStream'
 import StreamGrayscale from './StreamGrayscale'
 import { grayscaleColors } from './grayscale'
 import {
   readStreamOverlayPayload,
+  buildOrderedDaySummaries,
+  buildStandardLifeHistory,
   STREAM_OVERLAY_STORAGE_KEY,
-  type StreamDaySummary,
   type StreamOverlayPayload,
   type StreamRoleResultItem,
 } from './streaming'
@@ -36,60 +38,6 @@ const formatRoleChunk = (item: StreamRoleResultItem): string => {
   return `${target}${mark}`
 }
 
-const hasAnyDayData = (summary: StreamDaySummary | undefined): boolean =>
-  Boolean(summary && (summary.executedName || summary.bittenName || summary.roleResults.length > 0))
-
-const buildOrderedDaySummaries = (payload: StreamOverlayPayload | null): (StreamDaySummary | undefined)[] => {
-  if (!payload) {
-    return []
-  }
-
-  const summaryMap = new Map(payload.daySummaries.map((summary) => [summary.dayNumber, summary]))
-  return Array.from({ length: payload.latestDayNumber }, (_, index) => summaryMap.get(index + 1))
-}
-
-const buildExecutedHistory = (orderedSummaries: (StreamDaySummary | undefined)[]): string => {
-  const values: string[] = []
-
-  orderedSummaries.forEach((summary, index) => {
-    if (summary?.executedName) {
-      values.push(summary.executedName)
-      return
-    }
-
-    const hasProgressedPastExecution =
-      Boolean(summary?.bittenName) ||
-      orderedSummaries.slice(index + 1).some((nextSummary) => hasAnyDayData(nextSummary))
-
-    if (hasProgressedPastExecution) {
-      values.push('なし')
-    }
-  })
-
-  return values.join(' > ')
-}
-
-const buildBittenHistory = (orderedSummaries: (StreamDaySummary | undefined)[]): string => {
-  const values: string[] = []
-
-  orderedSummaries.forEach((summary, index) => {
-    if (summary?.bittenName) {
-      values.push(summary.bittenName)
-      return
-    }
-
-    const hasProgressedPastBite = orderedSummaries
-      .slice(index + 1)
-      .some((nextSummary) => hasAnyDayData(nextSummary))
-
-    if (hasProgressedPastBite) {
-      values.push('なし')
-    }
-  })
-
-  return values.join(' > ')
-}
-
 function StreamWindow() {
   const [payload, setPayload] = useState<StreamOverlayPayload | null>(() => readStreamOverlayPayload())
 
@@ -112,13 +60,13 @@ function StreamWindow() {
   const orderedSummaries = useMemo(() => buildOrderedDaySummaries(payload), [payload])
 
   const executedHistory = useMemo(
-    () => buildExecutedHistory(orderedSummaries),
-    [orderedSummaries],
+    () => buildStandardLifeHistory(orderedSummaries, 'execution', payload?.lifeEntryExplicit),
+    [orderedSummaries, payload?.lifeEntryExplicit],
   )
 
   const bittenHistory = useMemo(
-    () => buildBittenHistory(orderedSummaries),
-    [orderedSummaries],
+    () => buildStandardLifeHistory(orderedSummaries, 'death', payload?.lifeEntryExplicit),
+    [orderedSummaries, payload?.lifeEntryExplicit],
   )
 
   const roleSections = useMemo<StreamRoleSection[]>(() => {
@@ -176,6 +124,8 @@ function StreamWindow() {
   )
 
   const grayscale = Array.isArray(payload?.grayscale) ? payload.grayscale : null
+
+  if (payload?.multiRole) return <MultiRoleStream source={payload.multiRole} />
 
   return (
     <main className="stream-window">

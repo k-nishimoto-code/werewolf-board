@@ -1,0 +1,28 @@
+.multi-stream { position: fixed; inset: 0; overflow: hidden; min-height: 0; }
+.multi-stream-variants { width: 100%; }
+.multi-stream-content {
+  position: absolute;
+  inset: 0 0 auto;
+  box-sizing: border-box;
+  display: grid;
+  gap: 5px;
+  padding: 6px 12px;
+  visibility: hidden;
+  overflow-wrap: anywhere;
+  font-size: 14.3px;
+  line-height: 1.2;
+}
+.multi-stream-content[data-visible] { visibility: visible; }
+.multi-stream-content p, .multi-stream-content h2 { margin: 0; min-width: 0; }
+.multi-stream-content .multi-stream-heading { font-size: 12px; }
+.multi-stream-heading strong { color: #92400e; }
+.multi-stream-histories, .multi-stream-roles { display: grid; gap: 4px 6px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.multi-stream-histories p, .multi-stream-role { border: 1px solid #d1d5db; padding: 4px 6px; white-space: pre-wrap; }
+.multi-stream-role p + p { margin-top: 2px; }
+.multi-stream-role h2 { font-size: 12.1px; margin-bottom: 2px; }
+@media(max-width: 1250px) {
+  .multi-stream-histories, .multi-stream-roles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media(max-width: 720px) {
+  .multi-stream-histories, .multi-stream-roles { grid-template-columns: minmax(0, 1fr); }
+}
