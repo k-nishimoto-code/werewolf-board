@@ -1,6 +1,10 @@
 ﻿import { useEffect, useMemo, useRef, useState, type ChangeEvent, type SetStateAction } from 'react'
 import './App.css'
+import { createDayRecord, daySelectValue, normalizeImportedDays, normalizeVisibleDays, pruneDaysByValidIds, setDayEntry, type DayRecord, type DayEntryKey } from './standardDays'
 import { applyAutomaticGrayscaleScores, assignSelfParticipant, getAutomaticGrayscaleScores, projectRoleGrayscale, projectStreamGrayscale } from './grayscale'
+import MultiRoleBoard from './MultiRoleBoard'
+import { copyStandardBoard, lifeAt, normalizeMultiRoleDays, referencesPlayer, runoffKey, safeSelfRoleFileName, validateMultiRoleBoard, voteTime, type MultiRoleBoard as MultiBoard } from './multiRole'
+import { MULTI_STREAM_STATUS_KEY, projectMultiStream, type MultiStreamStatus } from './multiStreamProjection'
 import jinroIcon from './assets/JINRO_ICON.png'
 
 import {
@@ -30,11 +34,6 @@ type RoleTrack = {
   results: RoleResult[]
 }
 
-type DayRecord = {
-  executedId: string
-  bittenId: string
-}
-
 type RoleResult = {
   targetId: string
   result: string
@@ -49,7 +48,7 @@ type RunoffDay = {
   rounds: RunoffRound[]
 }
 type SelfRole = '人狼' | '狂人' | '占い師' | '霊媒師' | '騎士' | '村人'
-type SavedBoardData = {
+type LegacyBoardData = {
   version: 1 | 2
   participants: Participant[]
   days: DayRecord[]
@@ -60,6 +59,13 @@ type SavedBoardData = {
   freeMemo: string
   streamComment?: string
 }
+
+type SavedBoardData = LegacyBoardData | (Omit<LegacyBoardData, 'version'> & {
+  version: 3
+  mode: 'standard' | 'multiRole'
+  selfRole: SelfRole
+  multiRole: MultiBoard
+})
 
 const ROLE_KEYS: RoleKey[] = ['seer', 'medium', 'guard']
 const RESULT_VALUES = new Set(['白', '黒', '結果なし'])
@@ -79,11 +85,6 @@ const HELP_ITEMS = [
   '配信用コメントとフリーメモは配信補助やメモ書きとして自由に使えます。',
 ]
 
-const createDayRecord = (): DayRecord => ({
-  executedId: '',
-  bittenId: '',
-})
-
 const createRoleResult = (): RoleResult => ({
   targetId: '',
   result: '結果なし',
@@ -100,25 +101,6 @@ const createInitialRoleTracks = (dayCount: number): Record<RoleKey, RoleTrack[]>
   medium: [createRoleTrack(dayCount)],
   guard: [createRoleTrack(dayCount)],
 })
-
-const normalizeVisibleDays = (source: DayRecord[]): DayRecord[] => {
-  let lastNonEmptyDayIndex = -1
-
-  source.forEach((day, index) => {
-    if (day.executedId !== '' || day.bittenId !== '') {
-      lastNonEmptyDayIndex = index
-    }
-  })
-
-  const requiredDayCount = Math.max(2, lastNonEmptyDayIndex + 2)
-  const trimmed = source.slice(0, requiredDayCount)
-
-  if (trimmed.length < requiredDayCount) {
-    trimmed.push(...Array.from({ length: requiredDayCount - trimmed.length }, () => createDayRecord()))
-  }
-
-  return trimmed
-}
 
 const normalizeTextNames = (text: string): string[] =>
   text
@@ -144,13 +126,6 @@ const normalizeTracks = (tracks: RoleTrack[], dayCount: number): RoleTrack[] => 
     }
   })
 }
-
-const pruneDaysByValidIds = (source: DayRecord[], validIds: Set<string>): DayRecord[] =>
-  source.map((day) => ({
-    ...day,
-    executedId: validIds.has(day.executedId) ? day.executedId : '',
-    bittenId: validIds.has(day.bittenId) ? day.bittenId : '',
-  }))
 
 const pruneTracksByValidIds = (
   source: Record<RoleKey, RoleTrack[]>,
@@ -339,20 +314,6 @@ const normalizeImportedParticipants = (source: unknown): Participant[] => {
   return firstSelf ? assignSelfParticipant(participants, firstSelf.id) : participants
 }
 
-const normalizeImportedDays = (source: unknown): DayRecord[] => {
-  if (!Array.isArray(source)) {
-    return [createDayRecord(), createDayRecord()]
-  }
-  const mapped = source.map((item) => {
-    const obj = toObject(item)
-    return {
-      executedId: typeof obj?.executedId === 'string' ? obj.executedId : '',
-      bittenId: typeof obj?.bittenId === 'string' ? obj.bittenId : '',
-    }
-  })
-  return normalizeVisibleDays(mapped)
-}
-
 const normalizeImportedTracks = (source: unknown, dayCount: number): Record<RoleKey, RoleTrack[]> => {
   const roleTracksObject = toObject(source)
   const normalizeRole = (role: RoleKey): RoleTrack[] => {
@@ -463,6 +424,16 @@ const normalizeImportedRunoffByDay = (source: unknown, dayCount: number): (Runof
 
 function App() {
   const initialDayCount = 2
+  const [multiBoard, setMultiBoard] = useState<MultiBoard | null>(null)
+  const [multiMode, setMultiMode] = useState(false)
+  const [multiSession, setMultiSession] = useState(0)
+  const [showMultiGrayscale, setShowMultiGrayscale] = useState(false)
+  const [multiStreamStatus, setMultiStreamStatus] = useState<MultiStreamStatus | null>(null)
+  const skipStandardRunoff = useRef(false)
+  const activeMulti = multiMode ? multiBoard : null
+  const updateMultiBoard = (action: SetStateAction<MultiBoard>): void => {
+    setMultiBoard(previous => previous && normalizeMultiRoleDays(typeof action === 'function' ? action(previous) : action))
+  }
   // Participants and CO tracks share one state so automatic scores are updated
   // atomically, including changes that happen after selecting self.
   const [{ participants, roleTracks }, setGrayscaleBoard] = useState(() => ({
@@ -472,7 +443,7 @@ function App() {
   const setParticipants = (action: SetStateAction<Participant[]>): void => {
     setGrayscaleBoard(prev => {
       const next = typeof action === 'function' ? action(prev.participants) : action
-      return { ...prev, participants: applyAutomaticGrayscaleScores(next, prev.roleTracks) }
+      return { ...prev, participants: activeMulti ? next : applyAutomaticGrayscaleScores(next, prev.roleTracks) }
     })
   }
   const setRoleTracks = (action: SetStateAction<Record<RoleKey, RoleTrack[]>>): void => {
@@ -485,13 +456,23 @@ function App() {
     createDayRecord(),
     createDayRecord(),
   ])
-  const [votesByDay, setVotesByDay] = useState<DayVotes[]>(() =>
+  const [standardVotes, setStandardVotes] = useState<DayVotes[]>(() =>
     Array.from({ length: initialDayCount }, () => ({})),
   )
-  const [runoffByDay, setRunoffByDay] = useState<(RunoffDay | null)[]>(() =>
+  const [standardRunoff, setStandardRunoff] = useState<(RunoffDay | null)[]>(() =>
     Array.from({ length: initialDayCount }, () => null),
   )
-  const [activeVoteDayIndex, setActiveVoteDayIndex] = useState(0)
+  const [standardVoteDayIndex, setStandardVoteDayIndex] = useState(0)
+  const activeVoteDayIndex = activeMulti?.activeVoteDayIndex ?? standardVoteDayIndex
+  const votesByDay = activeMulti?.votesByDay ?? standardVotes
+  const setActiveVoteDayIndex = (index: number): void => {
+    if (activeMulti) updateMultiBoard(previous => ({ ...previous, activeVoteDayIndex: index }))
+    else setStandardVoteDayIndex(index)
+  }
+  const setVotesByDay = (action: (previous: DayVotes[]) => DayVotes[]): void => {
+    if (activeMulti) updateMultiBoard(previous => ({ ...previous, votesByDay: action(previous.votesByDay) }))
+    else setStandardVotes(action)
+  }
   const [draggingFromId, setDraggingFromId] = useState<string | null>(null)
   const [layoutTick, setLayoutTick] = useState(0)
   const [isRunoffPopupOpen, setIsRunoffPopupOpen] = useState(false)
@@ -511,7 +492,8 @@ function App() {
   const [editingNote, setEditingNote] = useState('')
   const [editingIsSelf, setEditingIsSelf] = useState(false)
   const [editingIsConfirmedRole, setEditingIsConfirmedRole] = useState(false)
-  const editingForcedScore = editingId === null ? undefined : getAutomaticGrayscaleScores(
+  const [editingGrayscaleExcluded, setEditingGrayscaleExcluded] = useState(false)
+  const editingForcedScore = editingId === null || activeMulti ? undefined : getAutomaticGrayscaleScores(
     participants.map(player => player.id === editingId
       ? { ...player, isSelf: editingIsSelf, isConfirmedRole: editingIsConfirmedRole }
       : editingIsSelf && player.isSelf ? { ...player, isSelf: false } : player),
@@ -538,7 +520,8 @@ function App() {
   const streamWindowRef = useRef<Window | null>(null)
   const helpPopoverRef = useRef<HTMLDivElement | null>(null)
 
-  const deadPlayerIds = useMemo(() => {
+  const multiEvents = activeMulti?.events
+  const standardDeadPlayerIds = useMemo(() => {
     const dead = new Set<string>()
 
     for (const day of days) {
@@ -553,6 +536,7 @@ function App() {
     return dead
   }, [days])
 
+  const deadPlayerIds = useMemo(() => multiEvents ? lifeAt(multiEvents).dead : standardDeadPlayerIds, [multiEvents, standardDeadPlayerIds])
   const participantNameMap = useMemo(
     () => new Map(participants.map((player) => [player.id, player.name])),
     [participants],
@@ -605,20 +589,24 @@ function App() {
         dayNumber: dayIndex + 1,
         executedName: participantNameMap.get(day.executedId) ?? '',
         bittenName: participantNameMap.get(day.bittenId) ?? '',
+        executedNone: day.executedNone === true,
+        bittenNone: day.bittenNone === true,
         roleResults: roleResultsByDay.get(dayIndex) ?? [],
       }))
       .filter((summary) =>
         summary.executedName !== '' ||
         summary.bittenName !== '' ||
+        summary.executedNone || summary.bittenNone ||
         summary.roleResults.length > 0,
       )
   }, [days, participantNameMap, roleTracks])
 
-  const streamOverlayPayload = useMemo<StreamOverlayPayload>(
+  const standardStreamOverlayPayload = useMemo<StreamOverlayPayload>(
     () => ({
       updatedAt: new Date().toISOString(),
-      activeDayNumber: activeVoteDayIndex + 1,
-      latestDayNumber: streamDaySummaries.at(-1)?.dayNumber ?? activeVoteDayIndex + 1,
+      activeDayNumber: standardVoteDayIndex + 1,
+      lifeEntryExplicit: true,
+      latestDayNumber: streamDaySummaries.at(-1)?.dayNumber ?? standardVoteDayIndex + 1,
       daySummaries: streamDaySummaries,
       roleActorsByLabel: {
         占い師: roleTracks.seer
@@ -632,26 +620,50 @@ function App() {
           .filter((name) => name !== ''),
       },
       comment: streamComment,
-      grayscale: projectStreamGrayscale(participants, deadPlayerIds, showStreamGrayscale, roleTracks),
+      grayscale: projectStreamGrayscale(participants, standardDeadPlayerIds, showStreamGrayscale, roleTracks),
       roleGrayscaleByLabel: showStreamGrayscale ? {
         占い師: projectRoleGrayscale(participants, roleTracks.seer),
         霊媒師: projectRoleGrayscale(participants, roleTracks.medium),
         騎士: projectRoleGrayscale(participants, roleTracks.guard),
       } : undefined,
     }),
-    [activeVoteDayIndex, participantNameMap, roleTracks, streamComment, streamDaySummaries, participants, deadPlayerIds, showStreamGrayscale],
+    [standardVoteDayIndex, participantNameMap, roleTracks, streamComment, streamDaySummaries, participants, standardDeadPlayerIds, showStreamGrayscale],
   )
+  const multiStream = useMemo(
+    () => activeMulti ? projectMultiStream(activeMulti, participants, streamComment, showMultiGrayscale) : null,
+    [activeMulti, participants, streamComment, showMultiGrayscale],
+  )
+  const streamOverlayPayload = useMemo<StreamOverlayPayload>(() => multiStream ? {
+    updatedAt: new Date().toISOString(),
+    activeDayNumber: 1, latestDayNumber: 1, daySummaries: [], roleActorsByLabel: {}, comment: '',
+    multiRole: multiStream,
+  } : standardStreamOverlayPayload, [multiStream, standardStreamOverlayPayload])
+  const omitted = multiStream && multiStreamStatus?.revision === multiStream.revision ? multiStreamStatus.omitted : 0
 
   useEffect(() => {
-    setVotesByDay((prev) => normalizeVotesByDay(prev, days.length))
-    setRunoffByDay((prev) => normalizeRunoffByDay(prev, days.length))
-    setActiveVoteDayIndex((prev) => Math.min(prev, days.length - 1))
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== MULTI_STREAM_STATUS_KEY) return
+      try {
+        const value = JSON.parse(event.newValue ?? 'null')
+        setMultiStreamStatus(value && typeof value.revision === 'string' && Number.isSafeInteger(value.omitted) ? value : null)
+      } catch {
+        setMultiStreamStatus(null)
+      }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
+
+  useEffect(() => {
+    setStandardVotes((prev) => normalizeVotesByDay(prev, days.length))
+    setStandardRunoff((prev) => normalizeRunoffByDay(prev, days.length))
+    setStandardVoteDayIndex((prev) => Math.min(prev, days.length - 1))
   }, [days.length])
 
   useEffect(() => {
     const validIds = new Set(participants.map((player) => player.id))
-    setVotesByDay((prev) => prev.map((votes) => pruneVotesByValidIds(votes, validIds)))
-    setRunoffByDay((prev) => prev.map((runoff) => pruneRunoffByValidIds(runoff, validIds)))
+    setStandardVotes((prev) => prev.map((votes) => pruneVotesByValidIds(votes, validIds)))
+    setStandardRunoff((prev) => prev.map((runoff) => pruneRunoffByValidIds(runoff, validIds)))
   }, [participants])
 
   useEffect(() => {
@@ -719,7 +731,7 @@ function App() {
   const buildExportFileName = (): string => {
     const matchNumber = Math.max(1, Math.floor(Number(exportMatchNumber) || 1))
     const date = exportDate || getTodayLocalDateString()
-    return `${date}_${matchNumber}戦目_${exportResult}${selfRole}.json`
+    return `${date}_${matchNumber}戦目_${exportResult}${multiBoard ? safeSelfRoleFileName(multiMode ? multiBoard.selfRole : selfRole) + '_多役職-v3' : selfRole}.json`
   }
 
   const openExportPopup = (): void => {
@@ -728,17 +740,13 @@ function App() {
   }
 
   const downloadJson = (): void => {
-    const payload: SavedBoardData = {
-      version: 2,
-      participants,
-      days,
-      roleTracks,
-      votesByDay,
-      runoffByDay,
-      activeVoteDayIndex,
-      freeMemo,
-      streamComment,
+    const standard = {
+      participants, days, roleTracks, votesByDay: standardVotes, runoffByDay: standardRunoff,
+      activeVoteDayIndex: standardVoteDayIndex, freeMemo, streamComment,
     }
+    const payload: SavedBoardData = multiBoard
+      ? { ...standard, version: 3, mode: multiMode ? 'multiRole' : 'standard', selfRole, multiRole: multiBoard }
+      : { ...standard, version: 2 }
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
@@ -757,8 +765,22 @@ function App() {
       throw new Error('invalid-json-root')
     }
 
+    const version = root.version
+    if (Array.isArray(raw) || (version !== undefined && version !== 1 && version !== 2 && version !== 3)) {
+      throw new Error('unsupported-board-version')
+    }
     const nextParticipants = normalizeImportedParticipants(root.participants)
     const validIds = new Set(nextParticipants.map((player) => player.id))
+    const nextStandardSelfRole = version === 3 && SELF_ROLE_OPTIONS.includes(root.selfRole as SelfRole)
+      ? root.selfRole as SelfRole : '村人'
+    const nextMulti = version === 3 ? normalizeMultiRoleDays(validateMultiRoleBoard(root.multiRole, validIds, nextStandardSelfRole)) : null
+    if (nextMulti && ((root.mode !== 'standard' && root.mode !== 'multiRole') ||
+      !Array.isArray(root.participants) || validIds.size !== nextParticipants.length ||
+      !Array.isArray(root.days) || !toObject(root.roleTracks) ||
+      !Array.isArray(root.votesByDay) || !Array.isArray(root.runoffByDay))) {
+      throw new Error('invalid-board-v3')
+    }
+    const importMultiMode = nextMulti !== null && root.mode === 'multiRole'
     const nextDays = pruneDaysByValidIds(normalizeImportedDays(root.days), validIds)
     const nextRoleTracks = applyMediumTargets(
       pruneTracksByValidIds(
@@ -780,13 +802,18 @@ function App() {
     const nextStreamComment = typeof root.streamComment === 'string' ? root.streamComment : ''
 
     setGrayscaleBoard({
-      participants: applyAutomaticGrayscaleScores(nextParticipants, nextRoleTracks),
+      participants: importMultiMode ? nextParticipants : applyAutomaticGrayscaleScores(nextParticipants, nextRoleTracks),
       roleTracks: nextRoleTracks,
     })
     setDays(nextDays)
-    setVotesByDay(nextVotesByDay)
-    setRunoffByDay(nextRunoffByDay)
-    setActiveVoteDayIndex(nextActiveVoteDayIndex)
+    setStandardVotes(nextVotesByDay)
+    setStandardRunoff(nextRunoffByDay)
+    setStandardVoteDayIndex(nextActiveVoteDayIndex)
+    if (version === 3) setSelfRole(nextStandardSelfRole)
+    setMultiBoard(nextMulti)
+    setMultiMode(importMultiMode)
+    setMultiSession(previous => previous + 1)
+    setShowMultiGrayscale(false)
     setFreeMemo(nextFreeMemo)
     setStreamComment(nextStreamComment)
     setShowStreamGrayscale(false)
@@ -814,8 +841,36 @@ function App() {
     }
   }
 
+  const switchMode = (enabled: boolean): void => {
+    if (enabled && !multiBoard) {
+      setMultiBoard(copyStandardBoard(days, roleTracks, standardVotes, standardRunoff, standardVoteDayIndex, selfRole))
+    }
+    if (!enabled) {
+      skipStandardRunoff.current = true
+      setGrayscaleBoard(previous => ({
+        ...previous, participants: applyAutomaticGrayscaleScores(previous.participants, previous.roleTracks),
+      }))
+    }
+    setMultiMode(enabled)
+    setOpenResultPickerKey(null)
+    setIsRunoffPopupOpen(false)
+    setActiveRunoffRoundIndex(0)
+    setDraggingFromId(null)
+  }
+
   const closeEditPopup = (): void => {
-    if (editingId) {
+    if (editingId && activeMulti) {
+      setParticipants(previous => previous.map(player => {
+        if (player.id !== editingId) return player
+        const value = clampParticipantScore(editingScore)
+        const manual = player.manualScore === undefined ? { score: value } : { manualScore: value }
+        return { ...player, ...manual, name: editingName.trim() || '名前未設定', note: editingNote }
+      }))
+      updateMultiBoard(previous => {
+        const ids = previous.grayscaleExcludedIds.filter(id => id !== editingId)
+        return { ...previous, grayscaleExcludedIds: editingGrayscaleExcluded ? [...ids, editingId] : ids }
+      })
+    } else if (editingId) {
       setParticipants((prev) => {
         const updated = prev.map((player) =>
           player.id === editingId
@@ -840,6 +895,7 @@ function App() {
     setEditingNote('')
     setEditingIsSelf(false)
     setEditingIsConfirmedRole(false)
+    setEditingGrayscaleExcluded(false)
     setIsEditDeleteVisible(true)
   }
 
@@ -850,6 +906,7 @@ function App() {
     setEditingNote('')
     setEditingIsSelf(false)
     setEditingIsConfirmedRole(false)
+    setEditingGrayscaleExcluded(false)
     setIsEditDeleteVisible(true)
   }
 
@@ -865,6 +922,7 @@ function App() {
     setEditingNote(target.note)
     setEditingIsSelf(target.isSelf === true)
     setEditingIsConfirmedRole(target.isConfirmedRole === true)
+    setEditingGrayscaleExcluded(Boolean(activeMulti?.grayscaleExcludedIds.includes(id)))
     setIsEditDeleteVisible(showDeleteButton)
   }
 
@@ -873,6 +931,13 @@ function App() {
       return
     }
 
+    if (multiBoard && referencesPlayer(multiBoard, editingId)) {
+      window.alert('この参加者は多役職の記録から参照されているため削除できません。')
+      return
+    }
+    if (multiBoard) updateMultiBoard(previous => ({
+      ...previous, grayscaleExcludedIds: previous.grayscaleExcludedIds.filter(id => id !== editingId),
+    }))
     const nextParticipants = participants.filter((player) => player.id !== editingId)
     const validIds = new Set(nextParticipants.map((player) => player.id))
     const nextDays = normalizeVisibleDays(pruneDaysByValidIds(days, validIds))
@@ -881,11 +946,11 @@ function App() {
       pruneTracksByValidIds(roleTracks, validIds, nextDays.length), nextDays,
     )
     setGrayscaleBoard({
-      participants: applyAutomaticGrayscaleScores(nextParticipants, nextRoleTracks),
+      participants: activeMulti ? nextParticipants : applyAutomaticGrayscaleScores(nextParticipants, nextRoleTracks),
       roleTracks: nextRoleTracks,
     })
     setDays(nextDays)
-    setVotesByDay((prev) =>
+    setStandardVotes((prev) =>
       normalizeVotesByDay(prev, nextDays.length).map((votes) => pruneVotesByValidIds(votes, validIds)),
     )
     closeEditPopupWithoutSaving()
@@ -893,15 +958,12 @@ function App() {
 
   const updateDaySelect = (
     dayIndex: number,
-    key: keyof DayRecord,
+    key: DayEntryKey,
     value: string,
   ): void => {
     const updatedDays = days.map((day, index) =>
         index === dayIndex
-          ? {
-              ...day,
-              [key]: value,
-            }
+          ? setDayEntry(day, key, value)
           : day,
       )
     const nextDays = normalizeVisibleDays(updatedDays)
@@ -1077,8 +1139,12 @@ function App() {
   }
 
   const aliveIdsOnActiveVoteDay = useMemo(
-    () => getAlivePlayerIdsAtDay(activeVoteDayIndex),
-    [activeVoteDayIndex, days, participants],
+    () => {
+      if (!multiEvents) return getAlivePlayerIdsAtDay(activeVoteDayIndex)
+      const dead = lifeAt(multiEvents, voteTime(activeVoteDayIndex + 1)).dead
+      return new Set(participants.filter(player => !dead.has(player.id)).map(player => player.id))
+    },
+    [activeVoteDayIndex, days, participants, multiEvents],
   )
 
   const alivePlayersOnActiveVoteDay = useMemo(
@@ -1135,11 +1201,13 @@ function App() {
 
   const firstRunoffVoterKey = firstRunoffVoterIdsForActiveDay.join('|')
 
-  const activeRunoffDay = runoffByDay[activeVoteDayIndex] ?? null
-  const firstRunoffRound = activeRunoffDay?.rounds[0] ?? null
-  const secondRunoffRound = activeRunoffDay?.rounds[1] ?? null
-  const firstRunoffCandidateIds = firstRunoffRound?.candidateIds ?? tiedTopCandidateIds
-  const firstRunoffVotes = firstRunoffRound?.votes ?? {}
+  const activeRunoffDay = standardRunoff[activeVoteDayIndex] ?? null
+  const multiRunoffDay = activeMulti?.runoffByDay[activeVoteDayIndex]
+  const firstRunoffRound = activeMulti ? multiRunoffDay?.[runoffKey(0, tiedTopCandidateIds)] : activeRunoffDay?.rounds[0]
+  const firstRunoffCandidateIds = activeMulti ? tiedTopCandidateIds : firstRunoffRound?.candidateIds ?? tiedTopCandidateIds
+  const firstRunoffVotes = activeMulti
+    ? Object.fromEntries(Object.entries(firstRunoffRound?.votes ?? {}).filter(([from]) => firstRunoffVoterIdsForActiveDay.includes(from)))
+    : firstRunoffRound?.votes ?? {}
 
   const firstRunoffCandidatesOnActiveDay = useMemo(() => {
     const candidateSet = new Set(firstRunoffCandidateIds)
@@ -1170,7 +1238,15 @@ function App() {
     [aliveIdsOnActiveVoteDay, tiedTopCandidateIdsAfterFirstRunoff],
   )
 
-  const secondRunoffVotes = secondRunoffRound?.votes ?? {}
+  const secondRunoffRound = activeMulti
+    ? multiRunoffDay?.[runoffKey(1, tiedTopCandidateIdsAfterFirstRunoff)] : activeRunoffDay?.rounds[1]
+  const secondRunoffVotes = activeMulti
+    ? Object.fromEntries(Object.entries(secondRunoffRound?.votes ?? {}).filter(([from]) => secondRunoffVoterIdsForActiveDay.includes(from)))
+    : secondRunoffRound?.votes ?? {}
+  const hiddenVoteCount = activeMulti ? Object.keys(votesByDay[activeVoteDayIndex] ?? {}).length - Object.keys(currentDayVotes).length
+    + Object.values(multiRunoffDay ?? {}).reduce((total, round) => total + Object.keys(round.votes).length, 0)
+    - (needsFirstRunoff ? Object.keys(firstRunoffVotes).length : 0)
+    - (needsFirstRunoff && needsSecondRunoff ? Object.keys(secondRunoffVotes).length : 0) : 0
 
   const secondRunoffCandidatesOnActiveDay = useMemo(() => {
     const candidateSet = new Set(tiedTopCandidateIdsAfterFirstRunoff)
@@ -1190,7 +1266,12 @@ function App() {
   const isRunoffFullyComplete = isFirstRunoffComplete && (!needsSecondRunoff || isSecondRunoffComplete)
 
   useEffect(() => {
-    setRunoffByDay((prev) => {
+    if (multiMode) return
+    if (skipStandardRunoff.current) {
+      skipStandardRunoff.current = false
+      return
+    }
+    setStandardRunoff((prev) => {
       const normalized = normalizeRunoffByDay(prev, days.length)
       const currentRunoff = normalized[activeVoteDayIndex] ?? null
 
@@ -1258,6 +1339,7 @@ function App() {
       setIsRunoffPopupOpen(false)
     }
   }, [
+    multiMode,
     needsFirstRunoff,
     tiedTopCandidateKey,
     firstRunoffVoterKey,
@@ -1275,7 +1357,24 @@ function App() {
   }, [needsSecondRunoff, activeRunoffRoundIndex])
 
   const updateRunoffVote = (roundIndex: 0 | 1, fromId: string, toId: string, checked: boolean): void => {
-    setRunoffByDay((prev) => {
+    if (activeMulti) {
+      const candidateIds = roundIndex === 0 ? tiedTopCandidateIds : tiedTopCandidateIdsAfterFirstRunoff
+      const voterIds = roundIndex === 0 ? firstRunoffVoterIdsForActiveDay : secondRunoffVoterIdsForActiveDay
+      if (candidateIds.length < 2 || !candidateIds.includes(toId) || !voterIds.includes(fromId)) return
+      const key = runoffKey(roundIndex, candidateIds)
+      updateMultiBoard(previous => ({
+        ...previous,
+        runoffByDay: previous.runoffByDay.map((rounds, index) => {
+          if (index !== activeVoteDayIndex) return rounds
+          const votes = { ...rounds[key]?.votes }
+          if (checked) votes[fromId] = toId
+          else if (votes[fromId] === toId) delete votes[fromId]
+          return { ...rounds, [key]: { candidateIds, votes } }
+        }),
+      }))
+      return
+    }
+    setStandardRunoff((prev) => {
       const normalized = normalizeRunoffByDay(prev, days.length)
       const runoff = normalized[activeVoteDayIndex]
       if (!runoff) {
@@ -1450,6 +1549,10 @@ function App() {
         </div>
 
         <div className="header-actions">
+          <label className="stream-grayscale-toggle">
+            <input type="checkbox" checked={multiMode} onChange={event => switchMode(event.target.checked)} />
+            <span>多役職モード</span>
+          </label>
           <button
             type="button"
             className="mini-action-btn"
@@ -1518,6 +1621,7 @@ function App() {
       </aside>
 
       <div className="content-column">
+      {activeMulti ? <MultiRoleBoard key={multiSession} board={activeMulti} players={participants} update={updateMultiBoard} /> : (
       <section className="board">
         <div className="board-header">
           <h1>盤面整理表</h1>
@@ -1555,14 +1659,15 @@ function App() {
                 {days.map((day, dayIndex) => (
                   <td key={`executed-${dayIndex}`}>
                     <select
-                      value={day.executedId}
+                      value={daySelectValue(day, 'executedId')}
                       onChange={(event) =>
                         updateDaySelect(dayIndex, 'executedId', event.target.value)
                       }
                     >
-                      <option value="">なし</option>
+                      <option value="">未入力</option>
+                      <option value="none">なし</option>
                       {participants.map((player) => (
-                        <option key={player.id} value={player.id}>
+                        <option key={player.id} value={'player:' + player.id}>
                           {player.name}
                         </option>
                       ))}
@@ -1577,14 +1682,15 @@ function App() {
                 {days.map((day, dayIndex) => (
                   <td key={`bitten-${dayIndex}`}>
                     <select
-                      value={day.bittenId}
+                      value={daySelectValue(day, 'bittenId')}
                       onChange={(event) =>
                         updateDaySelect(dayIndex, 'bittenId', event.target.value)
                       }
                     >
-                      <option value="">なし</option>
+                      <option value="">未入力</option>
+                      <option value="none">なし</option>
                       {participants.map((player) => (
-                        <option key={player.id} value={player.id}>
+                        <option key={player.id} value={'player:' + player.id}>
                           {player.name}
                         </option>
                       ))}
@@ -1745,12 +1851,13 @@ function App() {
           </table>
         </div>
       </section>
+      )}
 
       <section className="vote-record">
         <div className="vote-record-header">
           <h2>投票記録</h2>
           <div className="vote-tabs">
-            {days.map((_, index) => (
+            {Array.from({ length: activeMulti?.dayCount ?? days.length }, (_, index) => (
               <button
                 key={`vote-tab-${index}`}
                 type="button"
@@ -1767,6 +1874,7 @@ function App() {
           </div>
         </div>
 
+        {hiddenVoteCount > 0 && <p role="status">現在の候補・生死条件に合わない投票記録 {hiddenVoteCount} 件を保持しています。</p>}
         <div className="vote-layout">
           <div className="vote-link-board" ref={voteLinkBoardRef}>
             <svg className="vote-link-lines" aria-hidden="true">
@@ -1918,11 +2026,12 @@ function App() {
         <label className="stream-grayscale-toggle">
           <input
             type="checkbox"
-            checked={showStreamGrayscale}
-            onChange={(event) => setShowStreamGrayscale(event.target.checked)}
+            checked={activeMulti ? showMultiGrayscale : showStreamGrayscale}
+            onChange={(event) => activeMulti ? setShowMultiGrayscale(event.target.checked) : setShowStreamGrayscale(event.target.checked)}
           />
           <span>グレースケールを配信に表示</span>
         </label>
+        {omitted > 0 && <p role="status" className="multi-warning">配信枠に収まらないため一部を省略しています（{omitted}件）。</p>}
       </section>
       <section className="free-memo">
         <h2>フリーメモ</h2>
@@ -2154,6 +2263,10 @@ function App() {
               </button>
             </div>
             <div className="edit-grayscale-flags">
+              {activeMulti ? <label className="edit-grayscale-flag">
+                <input type="checkbox" checked={editingGrayscaleExcluded} onChange={event => setEditingGrayscaleExcluded(event.target.checked)} />
+                <span>グレースケール表から削除</span>
+              </label> : <>
               <label className="edit-grayscale-flag">
                 <input type="checkbox" checked={editingIsSelf} onChange={(event) => setEditingIsSelf(event.target.checked)} />
                 <span>自分自身</span>
@@ -2162,6 +2275,7 @@ function App() {
                 <input type="checkbox" checked={editingIsConfirmedRole} onChange={(event) => setEditingIsConfirmedRole(event.target.checked)} />
                 <span>確定役職</span>
               </label>
+              </>}
             </div>
             <textarea
               rows={4}
